@@ -2,81 +2,138 @@
   <img src="HydraTrainStudio_Assets/branding/hydra_lockup_compact.png" width="420" alt="HydraTrainStudio">
   <p><strong>Collect media. Review your dataset. Train and compare your LoRAs.</strong></p>
   <p>A guided local workflow for Krea 2, Anima and Illustrious.</p>
-  <p><a href="https://github.com/GabrielRLemes/HydraTrainStudio/releases"><b>Download for Windows or Linux</b></a> · <a href="#your-first-project">Getting started</a> · <a href="#upcoming-updates">Upcoming updates</a></p>
+  <p><a href="https://github.com/GabrielRLemes/HydraTrainStudio/releases"><b>Download for Windows or Linux</b></a> · <a href="#installation">Installation</a> · <a href="#your-first-project">Getting started</a> · <a href="#upcoming-updates">Upcoming updates</a></p>
 </div>
 
 ![HydraTrainStudio home screen](docs/inicio.png)
 
-## What makes HydraTrainStudio different
+HydraTrainStudio is a desktop app that takes images from a download or a local folder to an approved training set, trains a LoRA and helps you compare the resulting checkpoints. Every step runs in one application on your own NVIDIA GPU.
 
-**HydraTrainStudio connects media collection, dataset preparation, approval, training and checkpoint comparison in one application.** Its focus is the work that takes an image from a download or local folder to an approved training sample, then helps you inspect the resulting LoRA versions.
+**Search, download or import → Extract video frames → Review crops, tags and captions → Approve → Train → Compare checkpoints**
 
-**Search and download or import → Extract video frames → Review crops, tags and captions → Approve the dataset → Train → Compare checkpoints**
+The app integrates established engines: sd-scripts and musubi-tuner (through [lora-scripts-anima](https://github.com/amenorira/lora-scripts-anima)) for training, ComfyUI for test images and llama.cpp for local vision. See [Third-party components](THIRD_PARTY.md).
 
-- **Start with your media.** Search supported sites, import local images and videos, and extract frames within the same project.
-- **Review what will reach the trainer.** Inspect the image preview, adjust the crop, edit tags and captions, and approve samples for the selected model profile and target resolution.
-- **Keep captioning connected to review.** Generate or improve captions using the image, tags and your edited text. Apply actions to selected items or regenerate captions and tags across the project.
-- **Move from approval to training.** Use the automatic settings or open advanced controls for epochs, rank, alpha, batch size, gradient accumulation and more.
-- **Compare the versions you trained.** Generate checkpoint grids with shared prompts and seeds, mark favorites, retest them with another seed, and resume an incomplete comparison.
+> **Preview software.** Releases are tagged `v0.1.0-preview.N`. Installation and startup are tested automatically on Windows and Ubuntu; GPU training is validated manually on Windows. See [Known limitations](#known-limitations).
 
-HydraTrainStudio integrates established training engines, including sd-scripts and musubi-tuner through lora-scripts-anima, with ComfyUI for test generation. These projects are credited in [Third-party components](THIRD_PARTY.md).
+## Features
 
-## Latest update — security and desktop layout
+### Media
+- **Search and download** from e621, Danbooru, Gelbooru, Derpibooru and Rule34.xxx, with included and excluded tags and a per-site limit (plus a minimum score on e621). Some sites require an account or API key, entered in Settings → Sources and accounts. You are responsible for having the right to use what you download; the app asks you to confirm this before each download.
+- **Import local images and videos**, a folder with adjacent TXT captions, or an existing project, database or manifest.
+- **Extract video frames** while skipping near-identical frames and limiting frames per scene and per video.
+- **Detect duplicates** inside a project, and across projects with the optional shared index.
 
-- Local vision requests bypass environment proxies. External vision requires HTTPS and confirmation of the destination, with automatic redirects disabled.
-- Imported catalogs, regional annotations and saved comparisons receive additional file-path, content and response-size validation.
-- Training-engine source archives are pinned to revisions and verified with SHA-256 before extraction, including cached downloads.
-- The desktop uses resizable work areas, compact comparison layouts and persistent progress feedback.
-- Windows and Linux CI runs security regression checks and desktop smoke checks. Release packaging waits for these checks, with an additional static security scan.
+### Review and captions
+- Review thumbnails with Ctrl/Shift multiple selection, adjust the square crop on the image and edit tags and captions.
+- Generate tags and captions with a vision model, improve an existing caption while keeping your wording, or regenerate them for a selection or the whole project. Manual edits are protected, and replaced text is kept in each item's history.
+- **Region-assisted captions:** paint and label a region to guide the vision model, then confirm which notes enter the training caption.
+- **Caption prompts:** create, copy and rename named prompts, and choose a vision model per prompt.
+- Approve each image at the calibrated resolution. The approved PNG and caption are frozen by hash; changing the crop or caption requires a new approval.
 
-See the [update notes](release/NOTAS.md) for compatibility details and validation limits.
+### Training
+- **Calibration:** a short probe measures VRAM and RAM on your computer and selects the largest resolution that fits the chosen preset (Ideal, Recommended or Experimental).
+- **Automatic** settings, or **Advanced** control of epochs, rank, alpha, batch size, gradient accumulation, optimizer, learning-rate schedule, warmup, gradient clipping, seed and save precision.
+- Checkpoints are saved at regular intervals in `dados/loras`.
+
+### Testing and comparison
+- Generate checkpoint grids with shared prompts and seeds in a private ComfyUI process, mark favorites, retest with another seed and resume an incomplete grid.
+- **Blind ranking:** compare anonymous images over ten shared-seed rounds, award 5, 3 and 1 points to your top three and reveal the checkpoints at the end.
+- Use the family's default test model or select a compatible file. Each comparison records its test model for later resumes and retests.
+
+### Other tools
+- **LoRA merging:** combine two or more classic LoRAs of the same family, each with its own weight. The factors are concatenated, so the merged file is larger than its inputs.
+- **Project backup** to a ZIP file.
+- **Interface:** light and dark themes, adjustable font size, and Portuguese, English, Spanish and Simplified Chinese (translation coverage is partial).
+
+## Requirements
+
+| | |
+|---|---|
+| **GPU** | NVIDIA with CUDA, required for training and local vision. Development used an RTX 3060 Laptop GPU with 12 GB of VRAM and 32 GB of RAM. |
+| **Windows** | Windows x64. Setup installs for your account and does not need administrator rights. |
+| **Linux** (experimental) | x86-64 with a graphical desktop, an NVIDIA driver compatible with CUDA 13, Python 3.11+ with Tk and venv, curl and unzip. Building llama.cpp needs CMake, a C++ compiler and nvcc; an existing `llama-server` on PATH also works. Saved credentials use the desktop's Secret Service keyring. |
+| **Disk** | See [Download sizes](#download-sizes). Each training engine or ComfyUI environment adds about 3–6 GB, and training runs keep caches in `dados/treinos`. |
+
+Resolution limits depend on your hardware, so calibrate on the computer you will train with. For reference, on the 12 GB RTX 3060 above:
+
+| Profile | Ideal | Recommended | Experimental |
+|---|---:|---:|---:|
+| Krea 2 | 512 px | 640 px | 768 px |
+| Anima | 768 px | 896 px | 1024 px |
+| Illustrious | 768 px | 896 px | 1024 px |
 
 ## Installation
 
-| Platform | First launch | Open it again |
-|---|---|---|
-| Windows x64 | Download and run **HydraTrainStudio-Windows.exe** from a release. | Use your chosen shortcut or open **HydraTrainStudio.exe** in the folder selected during setup. |
-| Linux x86-64 · experimental | Download **HydraTrainStudio-Linux.sh** and run `bash HydraTrainStudio-Linux.sh` from the download folder. | Use your chosen shortcut or run `bash abrir-linux.sh` from the installation folder. |
+### Windows
+1. Download **HydraTrainStudio-Windows.exe** from the [latest release](https://github.com/GabrielRLemes/HydraTrainStudio/releases).
+2. Run it and follow the setup wizard: choose the folder (by default `%LOCALAPPDATA%\HydraTrainStudio`), the training families, caption models, test models and shortcuts.
+3. Choose **Finish** to open the app. Later, open it from your shortcut or from `HydraTrainStudio.exe` in the installation folder.
 
-The launcher downloads the release package, verifies its SHA-256 checksum, installs the interface and integration code, and opens the app. Windows and Linux setup let you choose the destination, training weights, vision models, test models and shortcuts. Leave the training and caption selections empty for a Studio-only installation. You can reopen it from the Components section in Settings.
+The installer and launcher are not yet code-signed, so Windows SmartScreen may show a warning. You can compare the downloaded files with `SHA256SUMS` in the same release. The installer also verifies the application package's SHA-256 checksum before extracting it.
 
-Local training requires an **NVIDIA GPU with CUDA**. The original installation used an RTX 3060 with 12 GB of VRAM and 32 GB of system RAM. Calibrate the preset on the computer you will use. Check the space estimate before downloading weights. Custom model URLs require additional space beyond the displayed total.
+### Linux (experimental)
+Download **HydraTrainStudio-Linux.sh** and run `bash HydraTrainStudio-Linux.sh` from a graphical session. The wizard offers the same choices as on Windows. Open the app again from your launcher or with `bash abrir-linux.sh` in the installation folder.
 
-**Linux requirements:** a graphical desktop, an NVIDIA driver compatible with the CUDA 13 stack, Python 3.11 or newer with Tk and venv, curl and unzip. Building llama.cpp requires CMake and a C++ compiler, plus nvcc for CUDA acceleration. An existing `llama-server` on PATH can also be used. Saved credentials use the desktop's Secret Service keyring. Full installation and training validation on physical Linux GPUs remains planned.
+### Add components later
+Leave training and caption selections empty for a Studio-only installation. To add components later, use **Settings → Components → Install components…**. Existing training engines, ComfyUI installations and vision executables can be selected in **Settings → Components**.
 
-Existing training engines, ComfyUI and vision executables can be selected in Settings → Components. Loopback vision servers run locally. For a server on another computer, enter an HTTPS address and confirm the destination for the operation. A previously saved comparison using a custom image model may require choosing that file once on this installation.
+### Update
+Close the app, run the new release's installer and choose the same folder. The application files are replaced; your projects, settings, LoRAs and downloaded components in `dados` and `componentes` are kept.
+
+### Uninstall
+There is no uninstaller yet. Delete the installation folder and the shortcuts you created. Back up `dados` first if you want to keep your projects and LoRAs.
 
 ## Your first project
 
-1. In **Settings**, choose the model family, calibrate the resolution and configure the vision service.
-2. In **Media**, import files, search supported sites or extract video frames.
-3. In **Review**, inspect thumbnails, adjust crops and edit tags and captions. Run actions on a selection or across the project, then approve the samples for training.
-4. In **Training and testing**, choose **Automatic** or adjust epochs, rank, alpha, batch size, gradient accumulation, optimizer and learning-rate schedule in **Advanced** mode.
-5. Compare checkpoints using the same prompts and seeds. Mark favorites, retest with another seed or resume an incomplete grid.
+1. In **Settings → Project and preset**, choose the model family and preset, then calibrate. In **AI and prompts**, set up the vision service.
+2. In **Media**, search and download, import files or extract video frames.
+3. In **Review**, adjust crops and edit tags and captions, using AI actions on a selection or across the project. Approve the images for training.
+4. In **Training and testing**, keep **Automatic** or open **Advanced**, then start training.
+5. In **Test and compare**, generate a grid or a blind ranking with the checkpoints of the new run.
 
-The app offers Portuguese, English, Spanish and Simplified Chinese. Translation coverage is still partial.
+Krea 2 uses natural-language captions; Anima and Illustrious use tags.
 
-## Model choices
+## Models and services
 
-| Purpose | Available choices |
+### Training families
+| Family | Training base | Default test model |
+|---|---|---|
+| Krea 2 | Krea 2 Raw (int8) | Krea 2 Turbo (int8) |
+| Anima | Anima Base v1.0 | Anima Base v1.0 |
+| Illustrious | Illustrious XL v0.1 | Illustrious XL v0.1 |
+
+Each family uses fixed model files. The installer verifies the downloaded weights against the hashes in [app/arquivos.json](app/arquivos.json), and a local copy must match the same hash.
+
+### Vision services
+| Service | Notes |
 |---|---|
-| **Training** | Krea 2 uses the Raw base, Anima uses Anima Base, and Illustrious uses Illustrious XL v0.1. Training profiles fix the model files, and the installer verifies the distributed weights against the manifest hashes. |
-| **Vision and captions** | Install the default GGUF pair, select a local vision GGUF and its matching projector, or provide direct Hugging Face URLs for both files. You can also configure an existing vision service. |
-| **LoRA testing** | Use the family's default base or select a compatible file through **Test and compare → Test model**. The component wizard can download a custom test base by URL. Each comparison records its selected base for later resumes and retests. |
+| llama.cpp, managed by the app | Default. Qwen3-VL 8B or JoyCaption Beta One, or any local GGUF model with its matching projector. An optional reasoning (Think) mode can use a separate GGUF model for every vision request. |
+| llama.cpp or Ollama already running | Local addresses are used directly. An address on another computer must use HTTPS and is confirmed before images are sent. |
+| Google Gemini, OpenRouter | Require an API key. The app asks for confirmation before sending images. |
 
-## More tools
+Saved accounts and API keys are encrypted with Windows DPAPI, or stored in the Secret Service keyring on Linux.
 
-- **Dataset import** · Import projects, databases, manifests and media with adjacent TXT files. Review thumbnails with multiple selection, approval and batch actions.
-- **Blind checkpoint ranking** · Compare shuffled images across ten shared-seed rounds. Award 5, 3 and 1 points to your top three. Reopen a comparison to resume voting and reveal the models after the final round.
-- **Region-assisted captions** · Paint and label a region to guide vision. Confirm individual notes to include them in training captions.
-- **JoyCaption Beta One** · Select JoyCaption in Components to install its Q4 vision model and matching projector (5.8 GB). Under AI and prompts, choose a vision model per profile.
-- **Caption prompts** · Create named prompts for vision analysis and edit captions before training.
-- **LoRA merging** · Combine two or more compatible LoRAs, adjust their individual weights and save a new file.
-- **Appearance** · Choose a light or dark theme and adjust the font size.
+### Download sizes
+| Selection | Approximate download |
+|---|---:|
+| Krea 2 (Raw, Turbo test model, text encoder and VAE) | 36 GB |
+| Anima (base, text encoder and VAE) | 5.6 GB |
+| Illustrious XL v0.1 | 6.9 GB |
+| Qwen3-VL 8B captions (model, projector and llama.cpp for Windows) | 8.2 GB |
+| JoyCaption Beta One (model and projector) | 5.8 GB |
+
+Custom models chosen by URL or from your computer are not included in these figures.
+
+## Known limitations
+
+- Training images are square crops at the calibrated resolution; aspect-ratio buckets are not supported.
+- Automated checks cover installation, startup and security regressions, not GPU training. Full Linux GPU installation and training remain to be validated.
+- Windows binaries are not code-signed.
+- Translation coverage is partial; some messages appear only in Portuguese.
 
 ## Upcoming updates
 
-We plan to build on the guided workflow with the following features. These are roadmap items, with release dates to be announced.
+These are roadmap items, with release dates to be announced.
 
 | Planned feature | What it will help you do |
 |---|---|
@@ -89,6 +146,10 @@ We also plan to validate clean installations on Windows and Linux GPUs, expand t
 
 ## Feedback and contributing
 
-Tell us your operating system, GPU, model family and the step where an issue occurred. Remove API keys and personal paths before attaching logs. Feature suggestions and reports from real training projects are welcome. [Open an issue](https://github.com/GabrielRLemes/HydraTrainStudio/issues)
+[Open an issue](https://github.com/GabrielRLemes/HydraTrainStudio/issues) with the release version, your operating system and GPU, the model family and the step where the problem occurred. Logs are in `dados/logs`; the Windows installer log is `%TEMP%\HydraTrainStudio-install.log`. Remove API keys and personal paths before attaching logs. Feature suggestions and reports from real training projects are welcome.
 
-Original code is released under the [MIT license](LICENSE). Models and training engines are downloaded from their respective projects and retain their own terms. [Third-party components and credits](THIRD_PARTY.md) · [Release build instructions, in Portuguese](docs/PUBLICAR.md)
+Release notes are in [release/NOTAS.md](release/NOTAS.md) and on the [Releases page](https://github.com/GabrielRLemes/HydraTrainStudio/releases). Build instructions, in Portuguese, are in [docs/PUBLICAR.md](docs/PUBLICAR.md).
+
+## License
+
+Original code is released under the [MIT license](LICENSE). Models and training engines are downloaded from their own projects and keep their own terms; see [Third-party components](THIRD_PARTY.md).

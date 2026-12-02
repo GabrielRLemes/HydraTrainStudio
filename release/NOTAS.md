@@ -1,3 +1,16 @@
+## Stability and installer fixes
+
+- If the last project cannot be opened, Studio opens the Principal project and explains why, instead of stopping at "Loading project". The damaged folder is left untouched.
+- A data folder without write permission now shows a message at startup instead of closing silently.
+- "Improve caption" keeps the style token when your caption starts with it.
+- On computers with more than one NVIDIA GPU, training, calibration and tests use the GPU that was measured.
+- A missing calibration measurement explains that the preset needs calibrating again.
+- Text fields and lists use the interface font.
+- Setup can be retried after an interrupted Python installation. The setup log now includes the output of uv and the component installer.
+- After setup, the launcher opens Studio directly; PowerShell runs only when the Python environment needs to be prepared.
+- Updating an installation replaces the previous application files, so files removed from a release no longer remain. Projects, settings and components are kept.
+- A damaged download in the components folder is set aside, so the next attempt downloads it again.
+
 ## Linux graphical installer — preview 7
 
 Run the Linux shell installer from a graphical session to choose the installation directory, training families, caption models, test models and launchers in English. Leave training and captions unchecked to install Studio alone. Windows and Ubuntu installation checks run before publishing the packages. GPU training remains outside these checks.
