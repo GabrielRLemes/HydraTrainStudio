@@ -1,103 +1,18 @@
-"""E621 LoRA Studio: networking, image transform, persistent workspace and captions.
-No executable code is downloaded from image providers. Python 3.10+.
+"""Vision requests, caption metadata, dataset image rendering and atomic writes.
+No executable code is downloaded from image providers.
 """
 from __future__ import annotations
 
 import base64
 import io
 import json
-import os
 import re
-import shutil
-import threading
-import time
 from dataclasses import dataclass
 from pathlib import Path
-from urllib.parse import urlparse
 
 import requests
 from net_limits import NoRedirectSession, response_json
 from PIL import Image, ImageOps
-
-VERSION = '4.2.0'
-APP_TITLE = 'E621 LoRA Studio'
-API_BASE = 'https://e621.net'
-MIN_INTERVAL = 1.15
-PAGE_SIZE = 100
-STATIC_FORMATS = {'png', 'jpg', 'jpeg', 'webp', 'gif'}
-CATEGORIES = ('artist', 'copyright', 'character', 'species', 'general', 'lore', 'meta', 'contributor', 'invalid')
-
-DEFAULT_PROMPT = '''You write accurate English captions for a Krea 2 RAW artistic-style LoRA dataset.
-Use the supplied image metadata as structured clues, but verify everything against the image and correct mismatches.
-Write one natural caption in English, normally 45–110 words, focused on visible content rather than art-quality praise.
-Always mention the main subject(s), confirmed identities, species, apparent body type, clothing or nudity, pose, expression, camera framing, composition, and background.
-When the image is NSFW or sexual, be explicit and concrete instead of vague: describe visible explicit anatomy, sexual actions, interaction type, participant count, positioning, contact, fluids, toys, and exposure level whenever they are clearly visible or strongly supported by the metadata.
-Do not invent details. Do not mention artist names, website names, quality tags, technical tags, or explanations about brushwork, lineart, rendering quality, or style analysis.
-Output caption text only, no bullet points or labels. Start with the exact trigger token {trigger}, followed by a comma and a space.'''
-
-
-def normalize_positive(value: str) -> list[str]:
-    """Space or comma separated single tags; e621's literal AND search."""
-    result = []
-    for raw in re.split(r'[\s,;]+', value.strip()):
-        raw = raw.strip().lower().replace(' ', '_')
-        if not raw:
-            continue
-        if not re.fullmatch(r"[a-z0-9_()'.+!\-]+", raw) or raw.startswith('-'):
-            raise ValueError(f'Tag de inclusão inválida: {raw!r}. Use nomes simples de tags.')
-        if raw not in result:
-            result.append(raw)
-    if not result:
-        raise ValueError('Informe pelo menos uma tag de inclusão.')
-    return result
-
-
-def normalize_excluded(value: str) -> list[str]:
-    """Comma or newline separates tags; `blue hair` -> `blue_hair`."""
-    result = []
-    for part in re.split(r'[,;\n]+', value):
-        raw = re.sub(r'\s+', '_', part.strip().lower().lstrip('-'))
-        if not raw:
-            continue
-        if not re.fullmatch(r"[a-z0-9_()'.+!\-]+", raw):
-            raise ValueError(f'Tag de exclusão inválida: {raw!r}')
-        if raw not in result:
-            result.append(raw)
-    return result
-
-
-def compose_query(positive: str, excluded: str, min_score: int) -> str:
-    incl = normalize_positive(positive)
-    excl = normalize_excluded(excluded)
-    intersect = set(incl) & set(excl)
-    if intersect:
-        raise ValueError(f'Tag exigida e excluída ao mesmo tempo: {", ".join(sorted(intersect))}')
-    if min_score < 0:
-        raise ValueError('Pontuação mínima não pode ser negativa.')
-    terms = incl + ['-' + x for x in excl]
-    if min_score:
-        terms.append(f'score:>={min_score}')
-    if len(terms) > 6:
-        # e621 enforces tag limits depending on account level; warn in GUI.
-        raise ValueError('A busca ultrapassa 6 termos. Reduza as tags/filtros ou use uma conta com limite maior.')
-    return ' '.join(terms)
-
-
-def all_tags(post: dict) -> list[str]:
-    tags = post.get('tags') or {}
-    if not isinstance(tags, dict):
-        return []
-    seen, result = set(), []
-    for category in list(CATEGORIES) + [x for x in tags if x not in CATEGORIES]:
-        for tag in tags.get(category, []):
-            if isinstance(tag, str) and tag not in seen:
-                seen.add(tag)
-                result.append(tag)
-    return result
-
-
-def tag_caption(tags: list[str]) -> str:
-    return ', '.join(t.replace('_', ' ') for t in tags)
 
 
 # ---------- Caption v4 helpers ----------
@@ -228,28 +143,6 @@ def build_structured_metadata(tags: list[str], rating: str = '', tag_groups: dic
     return '\n'.join(lines)
 
 
-def valid_media_url(url: str) -> bool:
-    from sources import media_url_ok
-    return media_url_ok(url, "e621")
-
-
-def post_media(post: dict, include_gif: bool = False) -> tuple[str, str] | None:
-    f = post.get('file') or {}
-    ext = str(f.get('ext') or '').lower()
-    if ext not in STATIC_FORMATS or (ext == 'gif' and not include_gif):
-        return None
-    if f.get('url') and valid_media_url(f['url']):
-        return f['url'], ext
-    # Some posts have no original URL, and samples may be JPEG/PNG.
-    sample = post.get('sample') or {}
-    sample_url = sample.get('url')
-    if sample_url and valid_media_url(sample_url):
-        suffix = Path(urlparse(sample_url).path).suffix.lstrip('.').lower()
-        if suffix in STATIC_FORMATS:
-            return sample_url, suffix
-    return None
-
-
 def atomic_text(path: Path, value: str) -> None:
     import tempfile
     path.parent.mkdir(parents=True, exist_ok=True)
@@ -266,148 +159,6 @@ def atomic_text(path: Path, value: str) -> None:
 
 def atomic_json(path: Path, obj: dict) -> None:
     atomic_text(path, json.dumps(obj, ensure_ascii=False, indent=2))
-
-
-class Workspace:
-    """Temporary originals and curation metadata (API keys intentionally never persisted)."""
-    def __init__(self, root: Path):
-        self.root = root.expanduser().resolve()
-        self.raw = self.root / 'originais'
-        self.raw.mkdir(parents=True, exist_ok=True)
-        self.path = self.root / 'projeto.json'
-        self.items: dict[str, dict] = {}
-        self.cursors: dict[str, int] = {}
-        self.completed: list[str] = []
-        self.load()
-
-    def load(self):
-        if self.path.exists():
-            data = json.loads(self.path.read_text(encoding='utf-8'))
-            self.items = data.get('items', {})
-            self.cursors = data.get('cursors', {})
-            self.completed = data.get('completed', [])
-
-    def save(self):
-        atomic_json(self.path, {
-            'version': VERSION,
-            'items': self.items,
-            'cursors': self.cursors,
-            'completed': self.completed,
-        })
-
-    def image_path(self, item: dict) -> Path:
-        return self.raw / item['filename']
-
-
-    def reset(self, delete_originals: bool = True, delete_caption_settings: bool = False,
-              delete_caption_backups: bool = True) -> None:
-        """Clear tracked progress so the user can start a new dataset from scratch."""
-        self.items = {}
-        self.cursors = {}
-        self.completed = []
-
-        # Remove saved project state.
-        self.path.unlink(missing_ok=True)
-
-        if delete_originals and self.raw.exists():
-            shutil.rmtree(self.raw, ignore_errors=True)
-        self.raw.mkdir(parents=True, exist_ok=True)
-
-        if delete_caption_backups:
-            shutil.rmtree(self.root / 'backups_legendas', ignore_errors=True)
-
-        if delete_caption_settings:
-            (self.root / 'config_legendas.json').unlink(missing_ok=True)
-
-        self.save()
-
-    def insert(self, post: dict, filename: str, query: str) -> dict:
-        pid = str(int(post['id']))
-        entry = {
-            'id': int(pid),
-            'filename': filename,
-            'query': query,
-            'tags': all_tags(post),
-            'tag_groups': {k: list(v) for k, v in (post.get('tags') or {}).items() if isinstance(v, list)},
-            'sdxl': tag_caption(all_tags(post)),
-            'krea': '',
-            'caption_error': '',
-            'caption_profile': '',
-            'score': (post.get('score') or {}).get('total', 0),
-            'rating': post.get('rating', ''),
-            'status': 'pendente',
-            'crop': {'cx': 0.5, 'cy': 0.5, 'scale': 1.0},
-        }
-        self.items[pid] = entry
-        self.save()
-        return entry
-
-
-class Cancelled(Exception):
-    pass
-
-
-class E621Client:
-    def __init__(self, username: str, api_key: str, stop: threading.Event | None = None):
-        if not username.strip():
-            raise ValueError('Informe seu usuário do e621 para identificar as requisições.')
-        self.stop = stop or threading.Event()
-        from sources import SourceClient
-        self.client = SourceClient(username, stop=self.stop)
-        self.session = self.client.session
-        self.auth = (username.strip(), api_key) if api_key else None
-
-    def wait(self, secs):
-        if self.stop.wait(max(0, secs)):
-            raise Cancelled()
-
-    def get(self, url: str, *, params=None, api=True, stream=False):
-        if not valid_media_url(url) or (api and urlparse(url).hostname != "e621.net"):
-            raise ValueError("Endereço e621 inválido.")
-        return self.client.request(url, params=params, stream=stream, auth=self.auth if api else None)
-
-    def count(self, query: str) -> int:
-        with self.get(f'{API_BASE}/posts/count.json', params={'tags': query}) as response:
-            data = response_json(response)
-        for candidate in (data.get('counts'), data):
-            if isinstance(candidate, dict):
-                for name in ('posts', 'count'):
-                    if name in candidate and isinstance(candidate[name], (int, float)):
-                        return int(candidate[name])
-        raise RuntimeError(f'Formato inesperado de contagem: {str(data)[:250]}')
-
-    def posts(self, query: str, cursor: int | None = None) -> list[dict]:
-        params = {'tags': query, 'limit': PAGE_SIZE}
-        if cursor is not None:
-            params['page'] = f'b{cursor}'
-        with self.get(f'{API_BASE}/posts.json', params=params) as response:
-            data = response_json(response)
-        if not isinstance(data, dict) or not isinstance(data.get('posts'), list):
-            raise RuntimeError('Resposta de posts inesperada.')
-        return data['posts']
-
-    def download(self, url: str, dest: Path) -> None:
-        if not valid_media_url(url):
-            raise ValueError('URL da imagem não pertence aos servidores do e621.')
-        temp = dest.with_suffix(dest.suffix + '.part')
-        try:
-            with self.get(url, api=False, stream=True) as response, temp.open('wb') as writer:
-                size = 0
-                for chunk in response.iter_content(chunk_size=256 * 1024):
-                    if self.stop.is_set():
-                        raise Cancelled()
-                    if chunk:
-                        size += len(chunk)
-                        writer.write(chunk)
-                if size == 0:
-                    raise ValueError('Arquivo de imagem vazio.')
-            # Verify image payload, not an HTML error page or decompression bomb.
-            with Image.open(temp) as im:
-                im.verify()
-            os.replace(temp, dest)
-        finally:
-            if temp.exists():
-                temp.unlink()
 
 
 def opaque_rgb(image: Image.Image) -> Image.Image:
@@ -444,7 +195,6 @@ class AIConfig:
     max_tokens: int = 550
     thinking: bool = False
     approved_endpoint: str = ''
-
 
 
 def inference_base(url):
@@ -556,8 +306,8 @@ def llama_chat(base_url: str, payload: dict, *, timeout: int = 360, approved_end
                              'Tente aumentar max_tokens, reduzir o prompt ou desativar thinking no modelo.')
         return text
     except requests.ConnectionError as exc:
-        raise RuntimeError('Não foi possível conectar ao llama.cpp. Abra o .bat do Qwen3-VL, '
-                           'aguarde "listening on http://127.0.0.1:8080" e tente novamente.') from exc
+        raise RuntimeError('Não foi possível conectar ao llama.cpp. Confira se o servidor está em execução '
+                           'e se o endereço em Configurações → IA e prompts está correto.') from exc
     except requests.Timeout as exc:
         raise RuntimeError('O llama.cpp demorou demais para responder; confira o console e o uso de VRAM.') from exc
     except requests.HTTPError as exc:
@@ -572,13 +322,13 @@ def test_llama_vision(cfg: AIConfig) -> str:
     endpoint, local = authorized_base(cfg.llama_url, cfg.approved_endpoint)
     base = llama_server_base(endpoint)
     if not cfg.model.strip():
-        raise ValueError('Informe o alias do modelo configurado no .bat.')
+        raise ValueError('Informe o nome (alias) do modelo configurado no servidor llama.cpp.')
     try:
         inference_json("GET", base + "/health", loopback=local, timeout=(5, 15))
         models = inference_json("GET", base + "/v1/models", loopback=local, timeout=(5, 15))
         model_list = models.get("data") or []
     except requests.ConnectionError as exc:
-        raise RuntimeError('Servidor llama.cpp offline. Inicie primeiro o .bat do Qwen3-VL na porta 8080.') from exc
+        raise RuntimeError('Servidor llama.cpp offline. Inicie o servidor ou confira o endereço em Configurações → IA e prompts.') from exc
     except requests.Timeout as exc:
         raise RuntimeError('Tempo esgotado consultando o llama.cpp.') from exc
     except requests.HTTPError as exc:
@@ -587,12 +337,12 @@ def test_llama_vision(cfg: AIConfig) -> str:
     available = [str(x.get('id', '')) for x in model_list if isinstance(x, dict)]
     if available and cfg.model.strip() not in available:
         raise ValueError(f'Alias configurado: {cfg.model}. Modelos que o servidor informa: {", ".join(available)}. '
-                         'Ajuste o campo Modelo para corresponder ao --alias do .bat.')
+                         'Ajuste o campo Modelo para corresponder ao --alias do servidor.')
     chosen = next((x for x in model_list if x.get('id') == cfg.model.strip()), {})
     modalities = (chosen.get('architecture') or {}).get('input_modalities') if isinstance(chosen, dict) else None
     if isinstance(modalities, list) and 'image' not in modalities:
         raise ValueError('O modelo carregado não anuncia capacidade de receber imagens. '
-                         'Verifique o --mmproj no .bat.')
+                         'Verifique o projetor (--mmproj) do servidor.')
 
     # Two strong colors, visually distinct. A textual reply alone doesn't prove
     # accuracy; the answer is surfaced for manual inspection.
@@ -663,7 +413,7 @@ def describe_image(image_path: Path, tags: list[str], cfg: AIConfig,
             'Authorization': 'Bearer ' + cfg.key,
             'Content-Type': 'application/json',
             'HTTP-Referer': 'https://localhost/',
-            'X-Title': 'E621 LoRA Studio',
+            'X-Title': 'HydraTrainStudio',
         }, json={
             'model': cfg.model.strip(),
             'messages': [{'role': 'user', 'content': [
@@ -717,42 +467,3 @@ def render_dataset_image(src: Path, target_size: int, crop: dict,
     return img
 
 
-def export_items(items: list[dict], workspace: Workspace, out: Path, mode: str,
-                 target_size: int, fit_mode: str, fmt: str, notify, stop: threading.Event):
-    out.mkdir(parents=True, exist_ok=True)
-    folders = (['SDXL', 'Krea2'] if mode == 'Ambos' else [mode])
-    total = 0
-    failures = []
-    for i, item in enumerate(items, 1):
-        if stop.is_set():
-            raise Cancelled()
-        src = workspace.image_path(item)
-        if not src.is_file():
-            failures.append(f"#{item['id']}: original ausente")
-            continue
-        try:
-            rendered = render_dataset_image(src, target_size, item.get('crop', {}), fit_mode, fmt)
-            basename = f"e621_{item['id']}"
-            suffix = '.png' if fmt == 'PNG' else '.jpg'
-            for folder in folders:
-                destination = out / folder
-                destination.mkdir(parents=True, exist_ok=True)
-                image_file = destination / (basename + suffix)
-                temp_file = destination / (basename + '.processing' + suffix)
-                try:
-                    if fmt == 'PNG':
-                        rendered.save(temp_file, format='PNG', optimize=True)
-                    else:
-                        rendered.save(temp_file, format='JPEG', quality=95, subsampling=0)
-                    os.replace(temp_file, image_file)
-                    caption = item['sdxl'] if folder == 'SDXL' else item['krea']
-                    atomic_text(destination / (basename + '.txt'), caption)
-                finally:
-                    if temp_file.exists():
-                        temp_file.unlink()
-            rendered.close()
-            total += 1
-        except Exception as ex:
-            failures.append(f"#{item['id']}: {ex}")
-        notify('export_progress', i, len(items), item['id'])
-    return total, failures

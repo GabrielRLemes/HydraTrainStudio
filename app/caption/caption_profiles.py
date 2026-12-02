@@ -1,4 +1,4 @@
-"""Caption prompt presets for E621 LoRA Studio v4.1."""
+"""Caption prompt presets for HydraTrainStudio."""
 
 PROFILE_STYLE_PURE = 'Krea 2 — Estilo puro'
 PROFILE_DETAILED = 'Krea 2 — Detalhado'
@@ -44,7 +44,3 @@ def get_profile_prompt(name: str, custom: str = '') -> str:
     if name not in PROFILE_ORDER:
         raise ValueError(f'Perfil desconhecido: {name}')
     return custom if name == PROFILE_CUSTOM else PROFILE_PROMPTS[name]
-
-
-def profile_uses_ai(name: str) -> bool:
-    return name != PROFILE_SDXL

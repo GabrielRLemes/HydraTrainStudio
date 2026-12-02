@@ -204,12 +204,14 @@ def apply_style(app):
     app.configure(bg="#11131E" if dark else bg)
     app.option_add("*TCombobox*Listbox.background",field)
     app.option_add("*TCombobox*Listbox.foreground",fg)
+    app.option_add("*TCombobox*Listbox.font",f"{{Segoe UI}} {size}")
     def visit(widget,in_card=False):
         in_card=in_card or isinstance(widget,ttk.LabelFrame)
         if in_card and isinstance(widget,(ttk.Label,ttk.Frame)) and not widget.cget("style"):
             widget.configure(style="Card.TLabel" if isinstance(widget,ttk.Label) else "Card.TFrame")
         if isinstance(widget,tk.Text):
             widget.configure(background=field,foreground=fg,insertbackground=fg,selectbackground=accent,font=("Segoe UI",size))
+        elif isinstance(widget,ttk.Entry):widget.configure(font=("Segoe UI",size))  # Also Combobox and Spinbox; ttk styles do not set their font.
         elif isinstance(widget,tk.PanedWindow):widget.configure(background=border)
         elif isinstance(widget,tk.Canvas) and widget is not getattr(app,"canvas",None):widget.configure(background=bg)
         elif isinstance(widget,ttk.Label):
