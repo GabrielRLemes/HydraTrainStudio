@@ -1,0 +1,32 @@
+name: Installer check
+on:
+  pull_request:
+    paths:
+      - 'Abrir.ps1'
+      - 'launcher/**'
+      - 'release/**'
+      - 'app/componentes.py'
+      - 'app/setup_components.py'
+      - 'app/linux_setup.py'
+      - 'app/inicio.py'
+      - '.github/workflows/installer-check.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Build the installer and launcher
+        env:
+          HYDRA_BUILD_TAG: ci-${{ github.run_number }}
+        run: python release/build.py
+      - name: Install in a clean Windows user folder and launch from the shortcut
+        shell: powershell
+        env:
+          RUNNER_ENVIRONMENT: ${{ runner.environment }}
+        timeout-minutes: 15
+        run: ./release/windows_install_check.ps1

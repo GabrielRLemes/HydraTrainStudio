@@ -65,6 +65,11 @@ def install(archive,plan,status):
     root.mkdir(parents=True,exist_ok=True)
     status("Extracting the verified application package...")
     with ZipFile(archive) as package:
+        if (root/"app/inicio.py").is_file():
+            # Extraction only overwrites, so a module removed in this version would otherwise stay importable.
+            # User data, settings and downloaded components live outside these folders.
+            for managed in ("app","HydraTrainStudio_Assets"):
+                if (root/managed).is_dir() and not (root/managed).is_symlink():shutil.rmtree(root/managed)
         for member in package.infolist():
             dest = root/member.filename
             if dest.resolve()!=dest or not dest.is_relative_to(root):

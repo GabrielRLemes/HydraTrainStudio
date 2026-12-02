@@ -11,7 +11,8 @@ ROOT=Path(__file__).resolve().parents[1]
 OUT=ROOT/"dist"
 OUT.mkdir(exist_ok=True)
 repo=os.environ.get("GITHUB_REPOSITORY","")
-tag=os.environ.get("GITHUB_REF_NAME","local")
+# Pull request builds have no release tag; HYDRA_BUILD_TAG names those test packages.
+tag=os.environ.get("HYDRA_BUILD_TAG") or os.environ.get("GITHUB_REF_NAME","local")
 if repo and not re.fullmatch(r"[\w.-]+/[\w.-]+",repo):raise ValueError(repo)
 if not re.fullmatch(r"[\w.-]+",tag):raise ValueError(tag)
 csc=Path(os.environ["WINDIR"])/"Microsoft.NET/Framework64/v4.0.30319/csc.exe"

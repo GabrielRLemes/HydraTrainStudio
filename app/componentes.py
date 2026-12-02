@@ -26,7 +26,14 @@ def fetch(url,file,sha=None):
     if file.is_file():
         if sha:
             with file.open("rb") as f:
-                if hashlib.file_digest(f,"sha256").hexdigest()!=sha:raise RuntimeError(f"Hash inválido: {file}")
+                valid=hashlib.file_digest(f,"sha256").hexdigest()==sha
+            if not valid:
+                if not any(file.resolve().is_relative_to(area.resolve()) for area in (COMP,CACHE)):
+                    raise RuntimeError(f"Hash inválido: {file}. Substitua ou remova este arquivo e tente novamente.")
+                # A managed copy is set aside so the next attempt downloads it again instead of failing on the same file.
+                invalid=file.with_name(file.name+".invalido")
+                file.replace(invalid)
+                raise RuntimeError(f"O arquivo existente não confere com o hash esperado e foi separado em {invalid}. Tente instalar novamente.")
         return file
     part=file.with_suffix(file.suffix+".part")
     subprocess.run(["curl.exe" if WINDOWS else "curl","-fLsS","--proto","=https","--proto-redir","=https","--retry","4","--connect-timeout","20","-C","-","-o",str(part),url],check=True)
@@ -245,7 +252,7 @@ def wizard():
         if "Base de teste" in choices and not cfg.get("teste_download"):
             remote("Base de teste")
             if not cfg.get("teste_download"):return
-        if not messagebox.askyesno("Instalar",info.get()+"\\nIniciar a instalação?"):return
+        if not messagebox.askyesno("Instalar",info.get()+"\nIniciar a instalação?"):return
         log=DATA/"logs/instalacao.log";log.parent.mkdir(parents=True,exist_ok=True)
         with log.open("w",encoding="utf-8") as f:
             proc=subprocess.Popen([sys.executable,"-u",__file__,*choices],stdout=f,stderr=subprocess.STDOUT,creationflags=getattr(subprocess,"CREATE_NO_WINDOW",0))

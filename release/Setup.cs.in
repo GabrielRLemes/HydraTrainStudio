@@ -37,8 +37,8 @@ internal static class Setup {
                 archive = temp;
             }
             string root = Path.GetFullPath(choices["folder"]).TrimEnd(Path.DirectorySeparatorChar);
-            if (Directory.Exists(root) && Directory.GetFileSystemEntries(root).Length != 0 &&
-                !(File.Exists(Path.Combine(root,"app","inicio.py")) && File.Exists(Path.Combine(root,"Abrir.ps1"))))
+            bool upgrade = File.Exists(Path.Combine(root,"app","inicio.py")) && File.Exists(Path.Combine(root,"Abrir.ps1"));
+            if (Directory.Exists(root) && Directory.GetFileSystemEntries(root).Length != 0 && !upgrade)
                 throw new IOException("Select an empty folder or an existing HydraTrainStudio installation.");
             Record("Destination: " + root);
             stage = "Verifying application package";
@@ -51,6 +51,16 @@ internal static class Setup {
                     foreach (string required in new [] { "HydraTrainStudio.exe", "Abrir.ps1", "app/inicio.py" })
                         if (zip.GetEntry(required) == null || zip.GetEntry(required).Length == 0)
                             throw new IOException("Required file missing from package: " + required);
+                    if (upgrade) {
+                        // Extraction only overwrites, so a module removed in this version would otherwise stay importable.
+                        // User data, settings and downloaded components live outside these folders.
+                        stage = "Removing application files from the previous version";
+                        foreach (string managed in new [] { "app", "HydraTrainStudio_Assets" }) {
+                            string folder = Path.Combine(root, managed);
+                            if (Directory.Exists(folder)) Directory.Delete(folder, true);
+                        }
+                        Record("Previous application files removed");
+                    }
                     foreach (var entry in zip.Entries) {
                         stage = "Extracting " + entry.FullName;
                         var dest = Path.GetFullPath(Path.Combine(root, entry.FullName));
