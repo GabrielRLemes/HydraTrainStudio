@@ -43,19 +43,34 @@ class CaptionCreate(Studio, tk.Tk):
             self._variables();self._styles()
             self.shell_chrome()
             incoming=queue.Queue()
-            def load():
-                try:incoming.put((Dataset(DEFAULT_ROOT),None))
-                except Exception as exc:incoming.put((None,exc))
+            tried=[]
+            def load(root):
+                try:incoming.put((Dataset(root),None,root))
+                except Exception as exc:incoming.put((None,exc,root))
+            def start(root):
+                tried.append(root)
+                threading.Thread(target=load,args=(root,),daemon=True).start()
+                self.after(40,collect)
             def collect():
-                try:project,error=incoming.get_nowait()
+                try:project,error,root=incoming.get_nowait()
                 except queue.Empty:self.after(40,collect);return
                 if error:
-                    self.status.set("Falha ao carregar projeto: "+str(error))
+                    # A damaged project must not lock the window on every launch. The folder is kept as is.
+                    fallback=root.parent/("Principal" if root.name!="Principal" else "Principal-"+datetime.now().strftime("%Y%m%d-%H%M%S"))
+                    if len(tried)>1:
+                        self.status.set("Falha ao carregar projeto: "+str(error))
+                        messagebox.showerror("Projeto",f"Não foi possível abrir o projeto {root.name}:\n{error}")
+                        return
+                    messagebox.showwarning("Projeto",f"Não foi possível abrir o projeto {root.name}:\n{error}\n\n"
+                                           f"O projeto {fallback.name} será aberto. A pasta original foi preservada em:\n{root}")
+                    self.startup_root=fallback
+                    for name,value in (("project_label",fallback.name),("workspace_text",str(fallback))):
+                        if hasattr(self,name):getattr(self,name).set(value)
+                    start(fallback)
                     return
                 self._build_window(project)
                 self._after_ready()
-            threading.Thread(target=load,daemon=True).start()
-            self.after(40,collect)
+            start(DEFAULT_ROOT)
             return
         self._build_window(Dataset(DEFAULT_ROOT))
 
@@ -414,7 +429,7 @@ class CaptionCreate(Studio, tk.Tk):
                             ids={p.key for p in last.posts}
                             if ids and ids<=seen:raise ValueError("O site repetiu a página; total indisponível.")
                             seen.update(ids);skipped+=last.skipped
-                            self.events.put(("search_out","\\n".join(lines+[f"{source}: contando página {page_no} · {len(seen)} arquivos encontrados"])))
+                            self.events.put(("search_out","\n".join(lines+[f"{source}: contando página {page_no} · {len(seen)} arquivos encontrados"])))
                         total=len(seen)+skipped
                     label = f'{total:,} resultados' if total is not None else f'{len(result.posts)} posts válidos na primeira página (total não informado)'
                     from collections import Counter

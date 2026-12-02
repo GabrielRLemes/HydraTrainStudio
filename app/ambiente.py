@@ -30,6 +30,8 @@ def environment():
     env = {**os.environ, "HF_HOME": str(LIB / "cache/huggingface"),
            "HF_HUB_OFFLINE": "1", "TRANSFORMERS_OFFLINE": "1", "PYTHONUTF8": "1",
            "PYTHONDONTWRITEBYTECODE": "1", "PYTHONUNBUFFERED": "1", "OMP_NUM_THREADS": "2", "PYTHONNOUSERSITE": "1",
-           "TRITON_CACHE_DIR": str(ROOT / "cache/triton")}
+           "TRITON_CACHE_DIR": str(ROOT / "cache/triton"),
+           # CUDA_VISIBLE_DEVICES receives nvidia-smi indexes, which follow the PCI bus order.
+           "CUDA_DEVICE_ORDER": "PCI_BUS_ID"}
     env.pop("PYTHONPATH", None)
     return env

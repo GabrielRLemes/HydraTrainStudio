@@ -139,8 +139,3 @@ def wrap_rows(widget):
             break
         parent=parent.master
     widget.after_idle(arrange)
-
-def notebook_view(app):
-    book=ttk.Notebook(app)
-    book.pack(fill="both",expand=True,padx=8,pady=3)
-    return book

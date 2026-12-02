@@ -249,7 +249,7 @@ class SourceClient:
         self.stop = stop or threading.Event()
         self.e621_key="";self.dan_auth=None
         self.session = NoRedirectSession()
-        self.session.headers.update({'User-Agent': 'CaptionCreate/1.2', 'Accept': 'application/json'})
+        self.session.headers.update({'User-Agent': 'HydraTrainStudio/0.1', 'Accept': 'application/json'})
         self.last_request = {}
 
     def request(self, url, params=None, stream=False, auth=None):
@@ -264,7 +264,7 @@ class SourceClient:
                 for hop in range(5):
                     headers = {}
                     if self.username and urlsplit(current).hostname == 'e621.net':
-                        headers['User-Agent'] = f'CaptionCreate/1.2 (by {self.username} on e621)'
+                        headers['User-Agent'] = f'HydraTrainStudio/0.1 (by {self.username} on e621)'
                     r = self.session.get(current, params=params if not hop else None, stream=True, headers=headers,
                                          timeout=(12,65), auth=auth if not hop else None, allow_redirects=False)
                     if not r.is_redirect:

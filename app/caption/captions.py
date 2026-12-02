@@ -94,9 +94,14 @@ def polish_caption(path: Path, item: dict, cfg: AIConfig, fit: str = 'Recortar 1
     temp = _prepared_image(path, item.get("crop", {}), fit, item.get("ai_resolution", 768))
     try:
         prompt += caption_guide(temp,item,fit)
-        return describe_image(temp, [], replace(cfg, prompt=prompt, trigger=""), include_metadata=False)
+        text = describe_image(temp, [], replace(cfg, prompt=prompt, trigger=""), include_metadata=False)
     finally:
         temp.unlink(missing_ok=True)
+    # Keep the style token when the author's caption started with it; the model may drop it while editing.
+    trigger = (cfg.trigger or "").strip()
+    if trigger and draft.lower().startswith(trigger.lower()) and not text.lower().startswith(trigger.lower()):
+        text = f"{trigger}, {text}"
+    return text
 
 
 def create_tags(path: Path, item: dict, cfg: AIConfig, fit: str = 'Recortar 1:1') -> list[str]:

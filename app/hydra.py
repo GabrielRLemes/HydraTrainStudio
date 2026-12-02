@@ -508,7 +508,8 @@ class Hydra(Pipeline,Legendas,CaptionCreate):
             if not self.validated:raise ValueError("Calibre o preset primeiro.")
             self.release_caption()
             card=gpu()
-            sample=read_json(FILE,{})[signature(card)][profile][str(size)]
+            try:sample=read_json(FILE,{})[signature(card)][profile][str(size)]
+            except KeyError:raise ValueError(f"Não há medição de memória para {profile} a {size} px com o hardware e o motor atuais. Calibre o preset novamente.") from None
             margin,ram=MARGIN[preset]
             need=sample.get("livre_gpu_inicio",card["total"]-1024)-sample["livre_gpu_min"]+margin
             # Older measurements did not retain the initial RAM reading.
@@ -528,7 +529,7 @@ class Hydra(Pipeline,Legendas,CaptionCreate):
             dataset=materialize(self.project,profile,size)
             def done():
                 runs=sorted((LORAS/profile).glob("*/treino.json"),key=lambda p:p.stat().st_mtime,reverse=True)
-                run=next((p.parent for p in runs if read_json(p)["origem"]==str(dataset)),None)
+                run=next((p.parent for p in runs if read_json(p,{}).get("origem")==str(dataset)),None)
                 if run:self.move_to_tests(run)
             self.execute("Treinando","treinar.py",[profile,str(dataset),self.name_var.get(),"--res",str(size),
                          "--passos",self.steps.get(),"--intervalo",self.interval.get(),"--taxa",str(lr),*extra],done)
@@ -585,7 +586,8 @@ if __name__=="__main__":
         handle=kernel.CreateMutexW(None,False,r"Local\HydraTrainer-Desktop")
         if not handle:raise ctypes.WinError(ctypes.get_last_error())
         if ctypes.get_last_error()==183:
-            messagebox.showinfo("HydraTrainer","O aplicativo já está aberto.");sys.exit()
+            # A message box without a root window would leave an empty Tk window behind it.
+            ctypes.windll.user32.MessageBoxW(None,"O aplicativo já está aberto.","HydraTrainStudio",0x40);sys.exit()
     else:
         import fcntl
         lock=(DATA/"interface.lock").open("a")
